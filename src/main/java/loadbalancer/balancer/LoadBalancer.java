@@ -7,8 +7,6 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
-import java.io.InputStreamReader;
-import java.io.BufferedReader;
 
 public class LoadBalancer {
     private static final int PORT = 8080;
@@ -25,23 +23,6 @@ public class LoadBalancer {
             }
         }
     }
-
-
-    private static void peekBackend(String request) {
-        try (Socket backend = new Socket(BACKEND_HOST, BACKEND_PORT)) {
-            OutputStream toBackend = backend.getOutputStream();
-            toBackend.write(request.getBytes(StandardCharsets.UTF_8));
-            toBackend.flush();
-
-            BufferedReader fromBackend = new BufferedReader(
-                    new InputStreamReader(backend.getInputStream()));
-            String statusLine = fromBackend.readLine();
-            System.out.println("Backend answered: " + statusLine);
-        } catch (IOException e) {
-            System.out.println("Backend unreachable: " + e.getMessage());
-        }
-    }
-
 
     private static void handle(Socket client) throws IOException {
         BufferedReader in = new BufferedReader(
@@ -62,23 +43,44 @@ public class LoadBalancer {
         }
         request.append("\r\n");
 
-        System.out.println("---- request received ----");
-        System.out.print(request);
-        System.out.println("--------------------------");
-        peekBackend(request.toString());
+        System.out.println("Forwarding: " + requestLine);
 
-        String body = "Balancer got your request: " + requestLine;
+        forward(request.toString(), client);
+        client.close();
+    }
+
+    private static void forward(String request, Socket client) throws IOException {
+        OutputStream toClient = client.getOutputStream();
+
+        Socket backend;
+        try {
+            backend = new Socket(BACKEND_HOST, BACKEND_PORT);
+        } catch (IOException e) {
+            System.out.println("Backend unreachable: " + e.getMessage());
+            sendError(toClient, 502, "Bad Gateway", "Backend unavailable");
+            return;
+        }
+
+        try (backend) {
+            OutputStream toBackend = backend.getOutputStream();
+            toBackend.write(request.getBytes(StandardCharsets.UTF_8));
+            toBackend.flush();
+
+            backend.getInputStream().transferTo(toClient);
+            toClient.flush();
+        }
+    }
+
+    private static void sendError(OutputStream out, int code, String reason, String body)
+            throws IOException {
         byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
-        String head = "HTTP/1.1 200 OK\r\n"
+        String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
                 + "Content-Type: text/plain; charset=utf-8\r\n"
                 + "Content-Length: " + bodyBytes.length + "\r\n"
                 + "Connection: close\r\n"
                 + "\r\n";
-
-        OutputStream out = client.getOutputStream();
         out.write(head.getBytes(StandardCharsets.UTF_8));
         out.write(bodyBytes);
         out.flush();
-        client.close();
     }
 }
