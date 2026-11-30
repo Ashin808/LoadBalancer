@@ -17,34 +17,54 @@ public class BackendServer {
 
             while (true) {
                 Socket client = server.accept();
-
-                BufferedReader in = new BufferedReader(
-                        new InputStreamReader(client.getInputStream()));
-
-                String requestLine = in.readLine();
-                System.out.println("Request: " + requestLine);
-
-                // skip the headers until the blank line
-                String header;
-                while ((header = in.readLine()) != null && !header.isEmpty()) {
-                    // ignore for now
-                }
-
-                String body = "Hello from server 1";
-                byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
-
-                String response = "HTTP/1.1 200 OK\r\n"
-                        + "Content-Type: text/plain; charset=utf-8\r\n"
-                        + "Content-Length: " + bodyBytes.length + "\r\n"
-                        + "Connection: close\r\n"
-                        + "\r\n"
-                        + body;
-
-                OutputStream out = client.getOutputStream();
-                out.write(response.getBytes(StandardCharsets.UTF_8));
-                out.flush();
-                client.close();
+                handle(client);
             }
         }
+    }
+
+    private static void handle(Socket client) throws IOException {
+        BufferedReader in = new BufferedReader(
+                new InputStreamReader(client.getInputStream()));
+
+        String requestLine = in.readLine();
+        if (requestLine == null) {
+            client.close();
+            return;
+        }
+        System.out.println("Request: " + requestLine);
+
+        // skip the headers until the blank line
+        String header;
+        while ((header = in.readLine()) != null && !header.isEmpty()) {
+            // ignore for now
+        }
+
+        String[] parts = requestLine.split(" ");
+        String path = parts.length >= 2 ? parts[1] : "/";
+
+        if (path.equals("/")) {
+            sendResponse(client, 200, "OK", "Hello from server 1");
+        } else if (path.equals("/health")) {
+            sendResponse(client, 200, "OK", "OK");
+        } else {
+            sendResponse(client, 404, "Not Found", "Not found");
+        }
+    }
+
+    private static void sendResponse(Socket client, int code, String reason, String body)
+            throws IOException {
+        byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
+
+        String head = "HTTP/1.1 " + code + " " + reason + "\r\n"
+                + "Content-Type: text/plain; charset=utf-8\r\n"
+                + "Content-Length: " + bodyBytes.length + "\r\n"
+                + "Connection: close\r\n"
+                + "\r\n";
+
+        OutputStream out = client.getOutputStream();
+        out.write(head.getBytes(StandardCharsets.UTF_8));
+        out.write(bodyBytes);
+        out.flush();
+        client.close();
     }
 }
