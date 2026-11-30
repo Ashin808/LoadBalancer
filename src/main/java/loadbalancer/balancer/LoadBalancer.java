@@ -7,15 +7,20 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 public class LoadBalancer {
     private static final int PORT = 8080;
-    private static final String BACKEND_HOST = "localhost";
-    private static final int BACKEND_PORT = 9001;
+
+    private static final BackendPool POOL = new BackendPool(List.of(
+            new Backend("1", "localhost", 9001),
+            new Backend("2", "localhost", 9002),
+            new Backend("3", "localhost", 9003)));
 
     public static void main(String[] args) throws IOException {
         try (ServerSocket server = new ServerSocket(PORT)) {
-            System.out.println("Load balancer listening on port " + PORT);
+            System.out.println("Load balancer listening on port " + PORT
+                    + " with " + POOL.size() + " backends");
 
             while (true) {
                 Socket client = server.accept();
@@ -43,30 +48,32 @@ public class LoadBalancer {
         }
         request.append("\r\n");
 
-        System.out.println("Forwarding: " + requestLine);
-
-        forward(request.toString(), client);
+        forward(requestLine, request.toString(), client);
         client.close();
     }
 
-    private static void forward(String request, Socket client) throws IOException {
+    private static void forward(String requestLine, String request, Socket client)
+            throws IOException {
         OutputStream toClient = client.getOutputStream();
 
-        Socket backend;
+        Backend backend = POOL.next();
+        System.out.println("Forwarding: " + requestLine + " -> " + backend);
+
+        Socket socket;
         try {
-            backend = new Socket(BACKEND_HOST, BACKEND_PORT);
+            socket = new Socket(backend.host(), backend.port());
         } catch (IOException e) {
-            System.out.println("Backend unreachable: " + e.getMessage());
+            System.out.println(backend + " unreachable: " + e.getMessage());
             sendError(toClient, 502, "Bad Gateway", "Backend unavailable");
             return;
         }
 
-        try (backend) {
-            OutputStream toBackend = backend.getOutputStream();
+        try (socket) {
+            OutputStream toBackend = socket.getOutputStream();
             toBackend.write(request.getBytes(StandardCharsets.UTF_8));
             toBackend.flush();
 
-            backend.getInputStream().transferTo(toClient);
+            socket.getInputStream().transferTo(toClient);
             toClient.flush();
         }
     }
