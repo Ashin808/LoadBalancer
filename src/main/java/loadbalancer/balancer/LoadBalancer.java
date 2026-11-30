@@ -7,9 +7,13 @@ import java.io.OutputStream;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.io.InputStreamReader;
+import java.io.BufferedReader;
 
 public class LoadBalancer {
     private static final int PORT = 8080;
+    private static final String BACKEND_HOST = "localhost";
+    private static final int BACKEND_PORT = 9001;
 
     public static void main(String[] args) throws IOException {
         try (ServerSocket server = new ServerSocket(PORT)) {
@@ -21,6 +25,23 @@ public class LoadBalancer {
             }
         }
     }
+
+
+    private static void peekBackend(String request) {
+        try (Socket backend = new Socket(BACKEND_HOST, BACKEND_PORT)) {
+            OutputStream toBackend = backend.getOutputStream();
+            toBackend.write(request.getBytes(StandardCharsets.UTF_8));
+            toBackend.flush();
+
+            BufferedReader fromBackend = new BufferedReader(
+                    new InputStreamReader(backend.getInputStream()));
+            String statusLine = fromBackend.readLine();
+            System.out.println("Backend answered: " + statusLine);
+        } catch (IOException e) {
+            System.out.println("Backend unreachable: " + e.getMessage());
+        }
+    }
+
 
     private static void handle(Socket client) throws IOException {
         BufferedReader in = new BufferedReader(
@@ -44,6 +65,7 @@ public class LoadBalancer {
         System.out.println("---- request received ----");
         System.out.print(request);
         System.out.println("--------------------------");
+        peekBackend(request.toString());
 
         String body = "Balancer got your request: " + requestLine;
         byte[] bodyBytes = body.getBytes(StandardCharsets.UTF_8);
