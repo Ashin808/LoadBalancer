@@ -10,19 +10,20 @@ import java.nio.charset.StandardCharsets;
 
 public class BackendServer {
     public static void main(String[] args) throws IOException {
-        int port = 9001;
+        int port = args.length >= 1 ? Integer.parseInt(args[0]) : 9001;
+        String id = args.length >= 2 ? args[1] : "1";
 
         try (ServerSocket server = new ServerSocket(port)) {
-            System.out.println("Backend listening on port " + port);
+            System.out.println("Backend " + id + " listening on port " + port);
 
             while (true) {
                 Socket client = server.accept();
-                handle(client);
+                handle(client, id);
             }
         }
     }
 
-    private static void handle(Socket client) throws IOException {
+    private static void handle(Socket client, String id) throws IOException {
         BufferedReader in = new BufferedReader(
                 new InputStreamReader(client.getInputStream()));
 
@@ -31,7 +32,7 @@ public class BackendServer {
             client.close();
             return;
         }
-        System.out.println("Request: " + requestLine);
+        System.out.println("[Backend " + id + "] Request: " + requestLine);
 
         // skip the headers until the blank line
         String header;
@@ -43,7 +44,7 @@ public class BackendServer {
         String path = parts.length >= 2 ? parts[1] : "/";
 
         if (path.equals("/")) {
-            sendResponse(client, 200, "OK", "Hello from server 1");
+            sendResponse(client, 200, "OK", "Hello from server " + id);
         } else if (path.equals("/health")) {
             sendResponse(client, 200, "OK", "OK");
         } else {
